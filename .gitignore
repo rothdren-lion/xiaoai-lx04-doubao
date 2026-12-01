@@ -1,0 +1,9 @@
+secrets/*
+!secrets/*.example
+__pycache__/
+*.pyc
+android/build/
+outputs/
+*.log
+music-cache/
+.venv/

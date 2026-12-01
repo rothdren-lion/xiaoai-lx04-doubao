@@ -1,0 +1,19 @@
+[Unit]
+Description=LX04 Doubao relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=CHANGE_ME
+WorkingDirectory=/opt/xiaoai-relay
+Environment=LISTEN_HOST=0.0.0.0
+Environment=DEVICE_IP=192.168.1.50
+Environment=PYTHONPATH=/opt/xiaoai-relay/vendor
+ExecStart=/usr/bin/python3 /opt/xiaoai-relay/host_service.py
+Restart=always
+RestartSec=3
+StandardOutput=append:/var/log/xiaoai-relay.log
+StandardError=append:/var/log/xiaoai-relay.log
+
+[Install]
+WantedBy=multi-user.target
