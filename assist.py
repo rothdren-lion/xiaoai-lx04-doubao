@@ -57,6 +57,78 @@ def _music_query(text):
     return ''.join(words)[:40]
 
 
+CN_DIGITS = {'零': 0, '〇': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4,
+             '五': 5, '六': 6, '七': 7, '八': 8, '九': 9}
+TIMER_HINT = ('提醒', '闹钟', '叫我', '喊我')
+TIMER_UNIT = r'(?:个)?(小时|钟头|分钟|分|秒)'
+TIMER_CUT = ('提醒我一下', '提醒一下', '提醒我', '提醒', '叫我一下', '叫我', '喊我',
+             '定一个', '定个', '设一个', '设个', '之后', '以后', '一下', '过了', '过', '后')
+
+
+def _cn_int(token):
+    if token.isdigit():
+        return int(token)
+    total = 0
+    number = 0
+    for ch in token:
+        if ch in CN_DIGITS:
+            number = CN_DIGITS[ch]
+        elif ch == '十':
+            total += (number or 1) * 10
+            number = 0
+        elif ch == '百':
+            total += (number or 1) * 100
+            number = 0
+        else:
+            return None
+    return total + number
+
+
+def _timer_message(text):
+    value = text
+    for word in sorted(TIMER_CUT, key=len, reverse=True):
+        value = value.replace(word, ' ')
+    return ''.join(ch for ch in value if ch not in PUNCT)[:60]
+
+
+def parse_timer(text):
+    """"十分钟后提醒我关火" -> {'kind': 'timer', 'minutes': 10, 'text': '关火'}."""
+    clean = str(text or '').strip()
+    if not clean or not any(word in clean for word in TIMER_HINT):
+        return None
+    if '半小时' in clean:
+        start = clean.index('半小时')
+        minutes, end = 30, start + 3
+    else:
+        match = re.search(r'(\d+|[零〇一二两三四五六七八九十百]+)\s*' + TIMER_UNIT, clean)
+        if not match:
+            return None
+        value = _cn_int(match.group(1))
+        if not value:
+            return None
+        unit = match.group(2)
+        minutes = value * 60 if unit in ('小时', '钟头') else (value / 60.0 if unit == '秒' else value)
+        start, end = match.start(), match.end()
+    if not minutes or minutes > 720:
+        return None
+    return {'kind': 'timer', 'minutes': round(minutes, 2), 'text': _timer_message(clean[:start] + ' ' + clean[end:])}
+
+
+def parse_scene(text, table):
+    """Match a whole utterance to an HA script/scene name, e.g. "我出门了"."""
+    clean = normalize(text)
+    if not clean or not table:
+        return None
+    hits = [key for key in table if len(key) >= 2 and key in clean]
+    if not hits:
+        return None
+    key = max(hits, key=len)
+    if len(clean) - len(key) > 4:
+        return None
+    entity_id, domain = table[key]
+    return {'kind': 'scene', 'name': key, 'entity_id': entity_id, 'domain': domain}
+
+
 def _number(text):
     match = re.search(r'(\d+)', text)
     return int(match.group(1)) if match else None

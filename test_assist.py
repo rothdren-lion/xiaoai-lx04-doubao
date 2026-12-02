@@ -70,6 +70,43 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.calls[0][3], {'brightness_pct': 40})
 
 
+class TimerTest(unittest.TestCase):
+    def check(self, text, minutes, message):
+        got = assist.parse_timer(text)
+        self.assertIsNotNone(got, text)
+        self.assertAlmostEqual(got['minutes'], minutes)
+        self.assertEqual(got['text'], message, f'{text} -> {got}')
+
+    def test_minutes(self):
+        self.check('十分钟后提醒我关火', 10, '关火')
+        self.check('提醒我二十分钟后关火', 20, '关火')
+        self.check('半小时后提醒我看看汤', 30, '看看汤')
+        self.check('一小时后提醒我收衣服', 60, '收衣服')
+        self.check('三十分钟后提醒我关火', 30, '关火')
+
+    def test_ignored(self):
+        self.assertIsNone(assist.parse_timer('今天天气怎么样'))
+        self.assertIsNone(assist.parse_timer('打开阳台灯'))
+        self.assertIsNone(assist.parse_timer('二十小时后提醒我'))
+
+    def test_does_not_run_now(self):
+        self.assertIsNone(assist.parse('十分钟后提醒我关灯', TABLE))
+
+
+class SceneTest(unittest.TestCase):
+    TABLE = {'我出门了': ('script.leave', 'script'), '睡觉了': ('scene.sleep', 'scene')}
+
+    def test_match(self):
+        got = assist.parse_scene('我出门了', self.TABLE)
+        self.assertEqual(got['entity_id'], 'script.leave')
+        self.assertEqual(assist.parse_scene('该睡觉了', self.TABLE)['entity_id'], 'scene.sleep')
+
+    def test_no_match(self):
+        self.assertIsNone(assist.parse_scene('打开阳台灯', self.TABLE))
+        self.assertIsNone(assist.parse_scene('', self.TABLE))
+        self.assertIsNone(assist.parse_scene('我出门了', {}))
+
+
 if __name__ == '__main__':
     unittest.main()
 

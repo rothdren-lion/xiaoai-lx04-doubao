@@ -45,6 +45,11 @@ def music(action):
     return {'ok': False, 'error': 'unsupported music action'}
 
 
+def notify(text):
+    """Show a banner on the speaker and beep; used by timers."""
+    return call('/notify', text=text)
+
+
 def mute_before_speech():
     """Music and the assistant share one speaker; pause music on wake."""
     return call('/music/pause')

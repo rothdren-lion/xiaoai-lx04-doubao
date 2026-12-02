@@ -8,7 +8,7 @@ import os
 import time
 
 from cloud import connection, session_create
-from assist import parse, parse_music, run as run_action
+import actions
 import device
 from pcm import PcmAdapter
 from session_policy import is_goodbye
@@ -52,41 +52,13 @@ async def conversation(reader, writer, token, seconds, report, *, stop_on_goodby
             report['screen_updates']=report.get('screen_updates',0)+1
     send_lock = asyncio.Lock()
 
-    def home_work(text):
-        import ha
-        table = ha.index()
-        if parse(text, table) is None:
-            return None
-        return run_action(text, table, ha.call)
+    timers = set()
 
     async def act(text):
-        """Device control first, then the local music library, then Home Assistant."""
-        home = None
-        try:
-            import ha
-            home = ha.index()
-        except Exception:
-            home = None
-        if home and parse(text, home) is not None:
-            await home_action(text)
-            return
-        music = parse_music(text)
-        if music:
-            result = await asyncio.to_thread(device.music, music)
-            report.setdefault('music_actions', []).append(dict(result, query=music.get('query'), action=music.get('action')))
-            if not result.get('ok'):
-                await write_frame(writer, RESET, b'')
-            return
-        await home_action(text)
-
-    async def home_action(text):
-        try:
-            result = await asyncio.wait_for(asyncio.to_thread(home_work, text), 10)
-        except Exception as exc:
-            report['ha_error_type'] = type(exc).__name__
-            return
-        if result:
-            report.setdefault('ha_actions', []).append(result)
+        """Timers, scenes, devices, then the local music library."""
+        kind = await actions.handle(text, report, timers)
+        if kind == 'music-failed':
+            await write_frame(writer, RESET, b'')
 
     await write_frame(writer, STATUS, b'{"type":"ready"}')
     report['ready_before_cloud'] = True

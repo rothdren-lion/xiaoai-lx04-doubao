@@ -50,6 +50,32 @@ def call(domain, service, entity_id, extra=None):
     return _request(f'/api/services/{domain}/{service}', 'POST', body)
 
 
+SCENE_DOMAINS = ('script', 'scene')
+
+
+def scenes(states_list=None):
+    """Spoken phrase -> (entity_id, domain) for HA scripts and scenes."""
+    states_list = states() if states_list is None else states_list
+    table = {}
+    for entity in states_list:
+        entity_id = entity['entity_id']
+        domain = entity_id.split('.')[0]
+        if domain not in SCENE_DOMAINS:
+            continue
+        friendly = (entity.get('attributes') or {}).get('friendly_name') or entity_id.split('.', 1)[1]
+        key = normalize(friendly)
+        if key:
+            table[key] = (entity_id, domain)
+    return table
+
+
+def run_scene(entity_id):
+    domain = entity_id.split('.')[0]
+    if domain not in SCENE_DOMAINS:
+        raise ValueError('not a scene: ' + entity_id)
+    return call(domain, 'turn_on', entity_id)
+
+
 def index(states_list=None):
     """Spoken name -> (entity_id, domain, state), curated aliases first."""
     states_list = states() if states_list is None else states_list

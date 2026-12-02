@@ -29,6 +29,7 @@ public final class ControlServer {
     private static volatile String token = "";
     private static volatile Context app;
     private static volatile MediaPlayer player;
+    private static volatile android.media.ToneGenerator tone;
 
     public static void start(Context context) {
         if (running) return;
@@ -126,6 +127,19 @@ public final class ControlServer {
                     + ",\"playing\":" + (player != null) + "}";
         if (path.equals("/info")) return deviceInfo(audio);
         if (path.equals("/sh")) return shell(query.getOrDefault("cmd", ""));
+        if (path.equals("/notify")) {
+            String text = query.getOrDefault("text", "");
+            StateReceiver.notice = text.length() > 200 ? text.substring(0, 200) : text;
+            app.startActivity(new Intent(app, ConversationActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            final ConversationActivity view = StateReceiver.visible;
+            if (view != null) view.runOnUiThread(view::render);
+            try {
+                if (tone == null) tone = new android.media.ToneGenerator(AudioManager.STREAM_MUSIC, 90);
+                tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 700);
+            } catch (Exception ignored) { }
+            return "{\"ok\":true}";
+        }
         switch (path) {
             case "/volume/up":
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0);

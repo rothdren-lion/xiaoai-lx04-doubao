@@ -2,14 +2,55 @@
 
 Only this port knows the storage path; the speaker just plays a URL.
 """
+import asyncio
 import json
 import os
 import threading
+import time
+
+import device
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 PORT = 18880
 CHUNK = 65536
+DASH_TTL = 15.0
+_dash = {'at': 0.0, 'items': []}
+SHORT = (('PV总功率', '光伏'), ('日发电量', '今日发电'), ('总发电量', '累计'),
+         ('电池电量', '电池'), ('负载功率', '负载'), ('电池功率', '充电'), ('今日收益', '收益'))
+
+
+_loop = None
+_timers = set()
+
+
+def background_loop():
+    global _loop
+    if _loop is None:
+        _loop = asyncio.new_event_loop()
+        threading.Thread(target=_loop.run_forever, name='act-loop', daemon=True).start()
+    return _loop
+
+
+def dashboard():
+    """A few readings for the idle screen; cached so the panel can poll freely."""
+    now = time.time()
+    if now - _dash['at'] < DASH_TTL and _dash['items']:
+        return _dash['items']
+    import ha
+    items = []
+    seen = set()
+    for row in ha.readings(8):
+        label, _, value = str(row).partition('=')
+        short = next((name for key, name in SHORT if key in label), label)
+        if short in seen:
+            continue
+        seen.add(short)
+        items.append({'label': short, 'value': value})
+        if len(items) >= 6:
+            break
+    _dash.update(at=now, items=items)
+    return items
 
 
 class LibraryServer:
@@ -39,6 +80,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.token and query.get('token') != self.token:
             return self._json({'ok': False, 'error': 'forbidden'}, 403)
         try:
+            if parsed.path == '/dash':
+                return self._json({'ok': True, 'items': dashboard()})
+            if parsed.path == '/act':
+                return self._act(query.get('text', ''))
             if parsed.path == '/music/health':
                 return self._json({'ok': True, 'library': self.library.stats()})
             if parsed.path == '/music/index':
@@ -56,6 +101,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': False, 'error': 'unknown action'}, 404)
         except Exception as exc:
             return self._json({'ok': False, 'error': type(exc).__name__, 'detail': str(exc)[:200]}, 500)
+
+    def _act(self, text):
+        """Same dispatch as a spoken turn; used by tests and Home Assistant."""
+        import actions
+        if not device.BASE:
+            device.configure(os.environ.get('DEVICE_IP', ''), self.token)
+        report = {}
+        future = asyncio.run_coroutine_threadsafe(actions.handle(text, report, _timers), background_loop())
+        try:
+            kind = future.result(20)
+        except Exception as exc:
+            return self._json({'ok': False, 'error': type(exc).__name__, 'detail': str(exc)[:200]}, 500)
+        return self._json({'ok': True, 'kind': kind, 'report': report})
 
     def _play(self, query):
         track_id = query.get('id')

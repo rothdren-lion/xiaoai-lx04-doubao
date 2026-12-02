@@ -30,5 +30,17 @@
 ## 架构思路的来源
 
 - 半双工、本地唤醒词、云端 O2/duplex 会话布局：来自上游 README 与 [rolazd/xiaoai-doubao](https://github.com/rolazd/xiaoai-doubao)
-- "LX04 裸 ALSA 拿不到麦克风数据、只能走 Android 音频框架"：本项目在实机（LX04）上实测得出，上游未覆盖 LX04
+- "LX04 裸 ALSA 拿不到麦克风数据、只能走 Android 音频框架"：本项目在实机上实测得出，上游未覆盖 LX04
 - HA 接管、音乐库、保活三重兜底、系统组件停用：本项目实测与实现
+
+| `ha.py` | 新增：`index()`、`call()`、`scenes()`、`run_scene()`、`readings()`、`states()` |
+| `assist.py` | 新增：`parse()`、`run()`、`parse_music()`、`parse_timer()`、`parse_scene()` |
+| `actions.py` | 新增：`handle()` 统一分发 定时器 → 场景 → 家电 → 音乐，`fire_timer()` 到点提醒（失败重试 3 次） |
+| `device.py` | 新增：音箱 `:18879` 客户端（`notify()` / `music()`） |
+| `music.py` | 新增：曲库索引、ffmpeg 转码缓存 |
+| `music_http.py` | 新增：`:18880` 曲库、`/dash` 看板数据、`/act` 动作调试 |
+| `screen/MusicPlayer.java` | 新增：播放队列、`MediaPlayer` 流式播放、`get()` 便于看板取数 |
+| `screen/ConversationActivity.java` | 改：待机看板（大时钟＋读数）、提醒黄条、`setMinLines(3)` 预留 |
+| `screen/StateReceiver.java` | 改：新增 `notice` 字段 |
+| `screen/ControlServer.java` | 改：新增 `/notify`、`/info`、`/sh`、`/music/*`、`/dash` 走 `MusicPlayer.get()` |
+| `test_actions.py` | 新增：定时器到点与路由的离线测试 |

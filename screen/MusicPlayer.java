@@ -34,6 +34,10 @@ final class MusicPlayer {
         token = deviceToken;
     }
 
+    static JSONObject get(String path) throws Exception {
+        return request(path);
+    }
+
     static synchronized String playQuery(String q) throws Exception {
         query = q == null ? "" : q;
         JSONObject response = request("/music/play?q=" + encode(query) + "&offset=0");
@@ -173,7 +177,7 @@ final class MusicPlayer {
     }
 
     private static JSONObject request(String path) throws Exception {
-        URL url = new URL(base + path + "&token=" + encode(token));
+        URL url = new URL(base + path + (path.contains("?") ? "&" : "?") + "token=" + encode(token));
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setConnectTimeout(5000);
         connection.setReadTimeout(120000);

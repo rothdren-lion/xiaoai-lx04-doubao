@@ -7,7 +7,7 @@ import org.json.JSONObject;
 
 /** Explicit privileged updates; conversation text stays in process memory. */
 public final class StateReceiver extends BroadcastReceiver {
-    static String state="standby",user="",assistant="";
+    static String state="standby",user="",assistant="",notice="";
     static String previousUser="",previousAssistant="",previousStatus="",session="",currentId="";
     static ConversationActivity visible;
     @Override public void onReceive(Context context,Intent intent) {
@@ -28,6 +28,7 @@ public final class StateReceiver extends BroadcastReceiver {
             if(data.has("user"))user=data.getString("user").substring(0,Math.min(1200,data.getString("user").length()));
             if(data.has("assistant"))assistant=data.getString("assistant").substring(0,Math.min(4000,data.getString("assistant").length()));
             if(data.has("session"))session=data.getString("session");
+            if(data.has("notice"))notice=data.getString("notice");
             JSONObject current=data.optJSONObject("current");
             if(current!=null) {
                 currentId=session+":"+current.optString("id");

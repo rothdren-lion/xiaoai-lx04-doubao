@@ -3,6 +3,7 @@ package local.lx04.doubao.screen;
 import android.app.Activity;
 import android.os.Bundle;
 import android.content.Intent;
+import android.os.Handler;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -13,12 +14,20 @@ import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.ScrollView;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** A pinned previous-turn summary above one prominent current-turn card. */
 public final class ConversationActivity extends Activity {
     TextView status,user,assistant,footer,primary,previousLabel,previousUser,previousAssistant;
-    LinearLayout previousBox,currentBox;
+    TextView notice,dashClock,dashDate,dashRows;
+    LinearLayout previousBox,currentBox,dashBox;
     ScrollView scroll;
+    Handler handler=new Handler();
+    long lastDash=0;
     String renderedTurn="";
     private int dp(int n) {return Math.round(n*getResources().getDisplayMetrics().density);}
     private void command(String value) {
@@ -53,6 +62,20 @@ public final class ConversationActivity extends Activity {
         home.setOnClickListener(v->{command("end");startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));finish();});
         header.addView(home);root.addView(header,new LinearLayout.LayoutParams(-1,dp(36)));
 
+        notice=text("",14,"#0C1421");notice.setPadding(dp(12),dp(9),dp(12),dp(9));notice.setBackground(card("#E8C07A"));
+        notice.setVisibility(View.GONE);notice.setOnClickListener(v->{StateReceiver.notice="";render();});
+        LinearLayout.LayoutParams noticeParams=new LinearLayout.LayoutParams(-1,-2);noticeParams.topMargin=dp(8);root.addView(notice,noticeParams);
+
+        dashBox=new LinearLayout(this);dashBox.setOrientation(LinearLayout.VERTICAL);
+        dashBox.setPadding(dp(14),dp(12),dp(14),dp(14));dashBox.setBackground(card("#101C2C"));
+        dashClock=text("--:--",46,"#F2F5FB");dashClock.setTypeface(null,Typeface.BOLD);dashBox.addView(dashClock);
+        LinearLayout dashHead=new LinearLayout(this);dashHead.setGravity(Gravity.CENTER_VERTICAL);
+        dashDate=text("",12,"#8797AC");dashHead.addView(dashDate,new LinearLayout.LayoutParams(0,-2,1));
+        dashHead.addView(text("说「豆包豆包」开始",10,"#5F7288"));
+        LinearLayout.LayoutParams headParams=new LinearLayout.LayoutParams(-1,-2);headParams.topMargin=dp(2);dashBox.addView(dashHead,headParams);
+        dashRows=text("",13,"#83DDC7");dashRows.setLineSpacing(dp(5),1);dashRows.setMinLines(3);line(dashBox,dashRows,10);
+        LinearLayout.LayoutParams dashParams=new LinearLayout.LayoutParams(-1,-2);dashParams.topMargin=dp(8);root.addView(dashBox,dashParams);
+
         previousBox=new LinearLayout(this);previousBox.setOrientation(LinearLayout.VERTICAL);
         previousBox.setPadding(dp(10),dp(7),dp(10),dp(7));previousBox.setBackground(card("#162131"));
         previousLabel=text("",10,"#8797AC");previousBox.addView(previousLabel);
@@ -85,9 +108,16 @@ public final class ConversationActivity extends Activity {
         else if(state.equals("interrupting"))label="正在打断 · 准备下一轮";
         else if(state.equals("stopped"))label="服务已停止";
         else if(state.equals("error"))label="连接异常 · 请重新唤醒";
+        boolean idle=state.equals("standby")||state.equals("stopped");
+        setText(notice,StateReceiver.notice.isEmpty()?"":StateReceiver.notice+"（点一下关掉）");
+        notice.setVisibility(StateReceiver.notice.isEmpty()?View.GONE:View.VISIBLE);
+        boolean dashOn=idle&&StateReceiver.notice.isEmpty();
+        dashBox.setVisibility(dashOn?View.VISIBLE:View.GONE);
+        if(dashOn)refreshDash();
         setText(status,"●  "+label);
         setText(primary,state.equals("standby")||state.equals("error")?"开始对话":"打断");
-        previousBox.setVisibility(StateReceiver.previousUser.isEmpty()?View.GONE:View.VISIBLE);
+        previousBox.setVisibility(StateReceiver.previousUser.isEmpty()||dashOn?View.GONE:View.VISIBLE);
+        scroll.setVisibility(dashOn?View.GONE:View.VISIBLE);
         boolean interrupted=StateReceiver.previousStatus.equals("interrupted");
         setText(previousLabel,interrupted?"上一轮 · 已打断 · 已收到的回复片段":"上一轮 · 简要记录");
         previousLabel.setTextColor(Color.parseColor(interrupted?"#D7B47B":"#8797AC"));
@@ -102,6 +132,45 @@ public final class ConversationActivity extends Activity {
         renderedTurn=StateReceiver.currentId;
         if(changed)scroll.post(()->scroll.scrollTo(0,0));
         else if(atBottom)scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
+    }
+    void clock() {
+        Date now=new Date();
+        setText(dashClock,new SimpleDateFormat("HH:mm",Locale.CHINA).format(now));
+        setText(dashDate,new SimpleDateFormat("M月d日 EEEE",Locale.CHINA).format(now));
+    }
+    void refreshDash() {
+        clock();
+        if(System.currentTimeMillis()-lastDash<60000)return;
+        lastDash=System.currentTimeMillis();
+        new Thread(()->{
+            try {
+                JSONObject response=MusicPlayer.get("/dash");
+                JSONArray items=response.optJSONArray("items");
+                StringBuilder out=new StringBuilder();
+                for(int i=0;items!=null&&i<items.length();i++) {
+                    JSONObject item=items.getJSONObject(i);
+                    if(i>0)out.append(i%2==0?"\n":"    ·    ");
+                    out.append(item.optString("label")).append(' ').append(item.optString("value"));
+                }
+                String text=out.length()==0?"室温与发电数据稍后显示":out.toString();
+                runOnUiThread(()->{setText(dashRows,text);dashRows.requestLayout();dashBox.requestLayout();});
+            } catch(Exception exc) {
+                lastDash=0;
+                android.util.Log.w("DoubaoTiming","dash fetch failed: "+exc);
+            }
+        }).start();
+    }
+    void tick() {
+        if(dashBox!=null && dashBox.getVisibility()==View.VISIBLE)refreshDash();
+        handler.postDelayed(this::tick,30000);
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        handler.postDelayed(this::tick,100);
+    }
+    @Override protected void onPause() {
+        handler.removeCallbacksAndMessages(null);
+        super.onPause();
     }
     @Override protected void onDestroy() {if(StateReceiver.visible==this)StateReceiver.visible=null;super.onDestroy();}
 }
